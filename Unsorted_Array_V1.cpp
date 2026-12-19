@@ -1,254 +1,418 @@
+
 #include <iostream>
 #include <string>
+#include <algorithm>
 using namespace std;
 
 struct ParkingSpace {
-    string spaceID;
-    string zone;
-    string vehicleType;
+    string spaceID, zone, vehicleType, vehicleNumber;
     bool occupied;
-    string vehicleNumber;
     int ticketID;
 };
 
-class UnsortedParkingArray {
+struct Node {
+    ParkingSpace data;
+    Node *left, *right;
+    int height;
+
+    Node(ParkingSpace s) {
+        data = s;
+        left = right = nullptr;
+        height = 1;
+    }
+};
+
+class ParkSyncAVL {
 private:
-    ParkingSpace* spaces;
-    int size;
-    int capacity;
+    Node* root;
     int nextTicketID;
 
-    void increaseCapacity() {
-        capacity *= 2;
-        ParkingSpace* newSpaces = new ParkingSpace[capacity];
+    int getHeight(Node* n) {
+        return n ? n->height : 0;
+    }
 
-        for (int i = 0; i < size; i++) {
-            newSpaces[i] = spaces[i];
+    int getBalance(Node* n) {
+        return n ? getHeight(n->left) -
+                   getHeight(n->right) : 0;
+    }
+
+    void updateHeight(Node* n) {
+        n->height = 1 + max(getHeight(n->left),
+                            getHeight(n->right));
+    }
+
+    Node* rotateRight(Node* y) {
+        Node* x = y->left;
+        Node* temp = x->right;
+
+        x->right = y;
+        y->left = temp;
+
+        updateHeight(y);
+        updateHeight(x);
+
+        return x;
+    }
+
+    Node* rotateLeft(Node* x) {
+        Node* y = x->right;
+        Node* temp = y->left;
+
+        y->left = x;
+        x->right = temp;
+
+        updateHeight(x);
+        updateHeight(y);
+
+        return y;
+    }
+
+    Node* insert(Node* node, ParkingSpace s,
+                 bool& added) {
+        if (!node) {
+            added = true;
+            return new Node(s);
         }
 
-        delete[] spaces;
-        spaces = newSpaces;
+        if (s.spaceID < node->data.spaceID)
+            node->left = insert(node->left, s, added);
+
+        else if (s.spaceID > node->data.spaceID)
+            node->right = insert(node->right, s, added);
+
+        else
+            return node;
+
+        updateHeight(node);
+
+        int b = getBalance(node);
+
+        if (b > 1 &&
+            s.spaceID < node->left->data.spaceID)
+            return rotateRight(node);
+
+        if (b < -1 &&
+            s.spaceID > node->right->data.spaceID)
+            return rotateLeft(node);
+
+        if (b > 1 &&
+            s.spaceID > node->left->data.spaceID) {
+            node->left = rotateLeft(node->left);
+            return rotateRight(node);
+        }
+
+        if (b < -1 &&
+            s.spaceID < node->right->data.spaceID) {
+            node->right = rotateRight(node->right);
+            return rotateLeft(node);
+        }
+
+        return node;
+    }
+
+    Node* searchID(Node* node, string id) {
+        if (!node || node->data.spaceID == id)
+            return node;
+
+        if (id < node->data.spaceID)
+            return searchID(node->left, id);
+
+        return searchID(node->right, id);
+    }
+
+    bool validType(string type) {
+        return type == "Car" || type == "Bike" ||
+               type == "Truck";
+    }
+
+    bool findAvailable(Node* node, string zone,
+                       string type, ParkingSpace*& result) {
+        if (!node)
+            return false;
+
+        if (findAvailable(node->left, zone, type, result))
+            return true;
+
+        if (node->data.zone == zone &&
+            node->data.vehicleType == type &&
+            !node->data.occupied) {
+            result = &node->data;
+            return true;
+        }
+
+        return findAvailable(node->right, zone, type, result);
+    }
+
+    bool findTicket(Node* node, int ticket,
+                    ParkingSpace*& result) {
+        if (!node)
+            return false;
+
+        if (node->data.occupied &&
+            node->data.ticketID == ticket) {
+            result = &node->data;
+            return true;
+        }
+
+        return findTicket(node->left, ticket, result) ||
+               findTicket(node->right, ticket, result);
+    }
+
+    void countSpaces(Node* node, int& total,
+                     int& available, int& occupied) {
+        if (!node)
+            return;
+
+        total++;
+
+        if (node->data.occupied)
+            occupied++;
+        else
+            available++;
+
+        countSpaces(node->left, total, available, occupied);
+        countSpaces(node->right, total, available, occupied);
+    }
+
+    void display(Node* node, int& shown) {
+        if (!node || shown >= 20)
+            return;
+
+        display(node->left, shown);
+
+        if (shown < 20) {
+            cout << node->data.spaceID << "\t"
+                 << node->data.zone << "\t"
+                 << node->data.vehicleType << "\t"
+                 << (node->data.occupied ?
+                     "Occupied" : "Available") << endl;
+            shown++;
+        }
+
+        display(node->right, shown);
+    }
+
+    void destroy(Node* node) {
+        if (!node)
+            return;
+
+        destroy(node->left);
+        destroy(node->right);
+        delete node;
     }
 
 public:
-    UnsortedParkingArray() {
-        capacity = 100;
-        size = 0;
+    ParkSyncAVL() {
+        root = nullptr;
         nextTicketID = 1001;
-        spaces = new ParkingSpace[capacity];
 
-        // Create an initial dataset of 50,000 parking spaces
         string zones[] = {"A", "B", "C", "D", "E"};
-        string vehicleTypes[] = {"Car", "Bike", "Truck"};
+        string types[] = {"Car", "Bike", "Truck"};
 
         for (int i = 0; i < 50000; i++) {
-            if (size == capacity) {
-                increaseCapacity();
-            }
+            ParkingSpace s;
 
-            spaces[size].spaceID = "PS" + to_string(100001 + i);
-            spaces[size].zone = zones[i % 5];
-            spaces[size].vehicleType = vehicleTypes[i % 3];
-            spaces[size].occupied = false;
-            spaces[size].vehicleNumber = "";
-            spaces[size].ticketID = 0;
-            size++;
+            s.spaceID = "PS" + to_string(100001 + i);
+            s.zone = zones[i % 5];
+            s.vehicleType = types[i % 3];
+            s.occupied = false;
+            s.vehicleNumber = "";
+            s.ticketID = 0;
+
+            bool added = false;
+            root = insert(root, s, added);
         }
     }
 
-    ~UnsortedParkingArray() {
-        delete[] spaces;
+    ~ParkSyncAVL() {
+        destroy(root);
     }
 
     void addParkingSpace() {
-        if (size == capacity) {
-            increaseCapacity();
-        }
-
-        string id, zone, type;
+        ParkingSpace s;
 
         cout << "Enter parking space ID: ";
-        cin >> id;
+        cin >> s.spaceID;
 
-        for (int i = 0; i < size; i++) {
-            if (spaces[i].spaceID == id) {
-                cout << "This parking space ID already exists.\n";
-                return;
-            }
+        if (searchID(root, s.spaceID)) {
+            cout << "ID already exists.\n";
+            return;
         }
 
         cout << "Enter zone: ";
-        cin >> zone;
-        cout << "Enter vehicle type (Car/Bike/Truck): ";
-        cin >> type;
+        cin >> s.zone;
 
-        spaces[size].spaceID = id;
-        spaces[size].zone = zone;
-        spaces[size].vehicleType = type;
-        spaces[size].occupied = false;
-        spaces[size].vehicleNumber = "";
-        spaces[size].ticketID = 0;
-        size++;
+        cout << "Enter vehicle type: ";
+        cin >> s.vehicleType;
+
+        if (!validType(s.vehicleType)) {
+            cout << "Invalid vehicle type.\n";
+            return;
+        }
+
+        s.occupied = false;
+        s.vehicleNumber = "";
+        s.ticketID = 0;
+
+        bool added = false;
+        root = insert(root, s, added);
 
         cout << "Parking space added successfully.\n";
     }
 
+    // New V1.1 feature: Search by parking space ID
+    void searchByID() {
+        string id;
+
+        cout << "Enter parking space ID: ";
+        cin >> id;
+
+        Node* result = searchID(root, id);
+
+        if (!result) {
+            cout << "Parking space not found.\n";
+            return;
+        }
+
+        cout << "\nParking space found!\n";
+        cout << "ID: " << result->data.spaceID << endl;
+        cout << "Zone: " << result->data.zone << endl;
+        cout << "Vehicle type: "
+             << result->data.vehicleType << endl;
+        cout << "Status: "
+             << (result->data.occupied ?
+                 "Occupied" : "Available") << endl;
+    }
+
     void searchAvailableSpace() {
         string zone, type;
+        ParkingSpace* result = nullptr;
 
         cout << "Enter zone: ";
         cin >> zone;
-        cout << "Enter vehicle type (Car/Bike/Truck): ";
+
+        cout << "Enter vehicle type: ";
         cin >> type;
 
-        // Linear search in the unsorted array
-        for (int i = 0; i < size; i++) {
-            if (spaces[i].zone == zone &&
-                spaces[i].vehicleType == type &&
-                !spaces[i].occupied) {
-
-                cout << "\nAvailable parking space found:\n";
-                cout << "Space ID: " << spaces[i].spaceID << endl;
-                cout << "Zone: " << spaces[i].zone << endl;
-                cout << "Vehicle type: " << spaces[i].vehicleType << endl;
-                return;
-            }
+        if (!validType(type)) {
+            cout << "Invalid vehicle type.\n";
+            return;
         }
 
-        cout << "No available space found for this zone and vehicle type.\n";
+        if (findAvailable(root, zone, type, result)) {
+            cout << "Available space: "
+                 << result->spaceID << endl;
+        } else {
+            cout << "No available space found.\n";
+        }
     }
 
     void parkVehicle() {
-        string zone, type, vehicleNumber;
+        string zone, type, vehicle;
+        ParkingSpace* result = nullptr;
 
         cout << "Enter parking zone: ";
         cin >> zone;
-        cout << "Enter vehicle type (Car/Bike/Truck): ";
+
+        cout << "Enter vehicle type: ";
         cin >> type;
-        cout << "Enter vehicle registration number: ";
-        cin >> vehicleNumber;
 
-        // Find the first available matching space
-        for (int i = 0; i < size; i++) {
-            if (spaces[i].zone == zone &&
-                spaces[i].vehicleType == type &&
-                !spaces[i].occupied) {
-
-                spaces[i].occupied = true;
-                spaces[i].vehicleNumber = vehicleNumber;
-                spaces[i].ticketID = nextTicketID++;
-
-                cout << "\nVehicle parked successfully.\n";
-                cout << "Parking space: " << spaces[i].spaceID << endl;
-                cout << "Ticket ID: " << spaces[i].ticketID << endl;
-                return;
-            }
+        if (!validType(type)) {
+            cout << "Invalid vehicle type.\n";
+            return;
         }
 
-        cout << "No suitable parking space is currently available.\n";
+        cout << "Enter vehicle registration: ";
+        cin >> vehicle;
+
+        if (!findAvailable(root, zone, type, result)) {
+            cout << "No suitable space available.\n";
+            return;
+        }
+
+        result->occupied = true;
+        result->vehicleNumber = vehicle;
+        result->ticketID = nextTicketID++;
+
+        cout << "Vehicle parked successfully!\n";
+        cout << "Space ID: " << result->spaceID << endl;
+        cout << "Ticket ID: " << result->ticketID << endl;
     }
 
     void exitVehicle() {
         int ticket;
+        ParkingSpace* result = nullptr;
 
-        cout << "Enter parking ticket ID: ";
+        cout << "Enter ticket ID: ";
         cin >> ticket;
 
-        for (int i = 0; i < size; i++) {
-            if (spaces[i].occupied && spaces[i].ticketID == ticket) {
-                cout << "\nVehicle: " << spaces[i].vehicleNumber << endl;
-                cout << "Parking space: " << spaces[i].spaceID << endl;
-
-                spaces[i].occupied = false;
-                spaces[i].vehicleNumber = "";
-                spaces[i].ticketID = 0;
-
-                cout << "Vehicle exit completed. Space is now available.\n";
-                return;
-            }
+        if (!findTicket(root, ticket, result)) {
+            cout << "Ticket not found.\n";
+            return;
         }
 
-        cout << "Invalid ticket ID or no active parking session found.\n";
+        cout << "Vehicle: " << result->vehicleNumber << endl;
+        cout << "Space: " << result->spaceID << endl;
+
+        result->occupied = false;
+        result->vehicleNumber = "";
+        result->ticketID = 0;
+
+        cout << "Vehicle exit completed.\n";
     }
 
     void displaySummary() {
-        int available = 0;
-        int occupied = 0;
+        int total = 0, available = 0, occupied = 0;
 
-        for (int i = 0; i < size; i++) {
-            if (spaces[i].occupied) {
-                occupied++;
-            } else {
-                available++;
-            }
-        }
+        countSpaces(root, total, available, occupied);
 
         cout << "\n----- PARKING SUMMARY -----\n";
-        cout << "Total parking spaces: " << size << endl;
-        cout << "Available spaces: " << available << endl;
-        cout << "Occupied spaces: " << occupied << endl;
+        cout << "Total spaces: " << total << endl;
+        cout << "Available: " << available << endl;
+        cout << "Occupied: " << occupied << endl;
     }
 
     void displayAllSpaces() {
-        int limit = size;
-
-        if (limit > 20) {
-            limit = 20;
-            cout << "\nShowing first 20 spaces only.\n";
-        }
+        int shown = 0;
 
         cout << "\nID\t\tZone\tType\tStatus\n";
+        display(root, shown);
 
-        for (int i = 0; i < limit; i++) {
-            cout << spaces[i].spaceID << "\t"
-                 << spaces[i].zone << "\t"
-                 << spaces[i].vehicleType << "\t"
-                 << (spaces[i].occupied ? "Occupied" : "Available")
-                 << endl;
-        }
+        cout << "Showing " << shown << " spaces.\n";
     }
 };
 
 int main() {
-    UnsortedParkingArray parking;
+    ParkSyncAVL parking;
     int choice;
 
     do {
-        cout << "\n========== PARKSYNC ==========\n";
+        cout << "\n===== PARKSYNC AVL TREE V1.1 =====\n";
         cout << "1. Add parking space\n";
         cout << "2. Search available space\n";
-        cout << "3. Park vehicle (entry)\n";
+        cout << "3. Park vehicle\n";
         cout << "4. Vehicle exit\n";
-        cout << "5. Display parking summary\n";
+        cout << "5. Parking summary\n";
         cout << "6. Display parking spaces\n";
+        cout << "7. Search by parking space ID\n";
         cout << "0. Exit\n";
-        cout << "Enter your choice: ";
-        cin >> choice;
+        cout << "Enter choice: ";
+
+        if (!(cin >> choice)) {
+            cout << "Invalid input.\n";
+            break;
+        }
 
         switch (choice) {
-        case 1:
-            parking.addParkingSpace();
-            break;
-        case 2:
-            parking.searchAvailableSpace();
-            break;
-        case 3:
-            parking.parkVehicle();
-            break;
-        case 4:
-            parking.exitVehicle();
-            break;
-        case 5:
-            parking.displaySummary();
-            break;
-        case 6:
-            parking.displayAllSpaces();
-            break;
-        case 0:
-            cout << "Exiting ParkSync. Goodbye!\n";
-            break;
-        default:
-            cout << "Invalid choice. Please try again.\n";
+            case 1: parking.addParkingSpace(); break;
+            case 2: parking.searchAvailableSpace(); break;
+            case 3: parking.parkVehicle(); break;
+            case 4: parking.exitVehicle(); break;
+            case 5: parking.displaySummary(); break;
+            case 6: parking.displayAllSpaces(); break;
+            case 7: parking.searchByID(); break;
+            case 0: cout << "Goodbye!\n"; break;
+            default: cout << "Invalid choice.\n";
         }
 
     } while (choice != 0);
