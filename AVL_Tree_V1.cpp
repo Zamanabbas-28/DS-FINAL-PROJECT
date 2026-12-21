@@ -1,8 +1,19 @@
-
 #include <iostream>
 #include <string>
 #include <algorithm>
+#include <sstream>
+#include <limits>
 using namespace std;
+
+bool readNumber(int& number) {
+    string input;
+    if (!(cin >> input))
+        return false;
+
+    istringstream stream(input);
+    char extra;
+    return (stream >> number) && !(stream >> extra);
+}
 
 struct ParkingSpace {
     string spaceID, zone, vehicleType, vehicleNumber;
@@ -118,6 +129,10 @@ private:
             return searchID(node->left, id);
 
         return searchID(node->right, id);
+    }
+
+    bool validZone(const string& zone) {
+        return zone.size() == 1 && zone[0] >= 'A' && zone[0] <= 'E';
     }
 
     bool validType(string type) {
@@ -241,6 +256,10 @@ public:
 
         cout << "Enter zone: ";
         cin >> s.zone;
+        if (!validZone(s.zone)) {
+            cout << "Invalid zone. Use A to E.\n";
+            return;
+        }
 
         cout << "Enter vehicle type: ";
         cin >> s.vehicleType;
@@ -290,6 +309,10 @@ public:
 
         cout << "Enter zone: ";
         cin >> zone;
+        if (!validZone(zone)) {
+            cout << "Invalid zone. Use A to E.\n";
+            return;
+        }
 
         cout << "Enter vehicle type: ";
         cin >> type;
@@ -313,17 +336,27 @@ public:
 
         cout << "Enter parking zone: ";
         cin >> zone;
+        if (!validZone(zone)) {
+            cout << "Invalid zone. Use A to E.\n";
+            return;
+        }
 
         cout << "Enter vehicle type: ";
         cin >> type;
 
-        if (!validType(type)) {
+ if (!validType(type)) {
             cout << "Invalid vehicle type.\n";
             return;
         }
 
         cout << "Enter vehicle registration: ";
-        cin >> vehicle;
+        if (!(cin >> vehicle))
+            return;
+
+        if (nextTicketID == numeric_limits<int>::max()) {
+            cout << "Ticket limit reached.\n";
+            return;
+        }
 
         if (!findAvailable(root, zone, type, result)) {
             cout << "No suitable space available.\n";
@@ -339,12 +372,35 @@ public:
         cout << "Ticket ID: " << result->ticketID << endl;
     }
 
+    void searchByTicket() {
+        int ticket;
+        ParkingSpace* result = nullptr;
+
+        cout << "Enter ticket ID: ";
+        if (!readNumber(ticket) || ticket <= 0) {
+            cout << "Invalid ticket ID.\n";
+            return;
+        }
+
+        if (!findTicket(root, ticket, result)) {
+            cout << "Ticket not found.\n";
+            return;
+        }
+
+        cout << "Space ID: " << result->spaceID << endl;
+        cout << "Vehicle: " << result->vehicleNumber << endl;
+        cout << "Zone: " << result->zone << endl;
+    }
+
     void exitVehicle() {
         int ticket;
         ParkingSpace* result = nullptr;
 
         cout << "Enter ticket ID: ";
-        cin >> ticket;
+        if (!readNumber(ticket) || ticket <= 0) {
+            cout << "Invalid ticket ID.\n";
+            return;
+        }
 
         if (!findTicket(root, ticket, result)) {
             cout << "Ticket not found.\n";
@@ -387,7 +443,7 @@ int main() {
     int choice;
 
     do {
-        cout << "\n===== PARKSYNC AVL TREE V1.1 =====\n";
+        cout << "\n===== PARKSYNC AVL TREE V1.2 =====\n";
         cout << "1. Add parking space\n";
         cout << "2. Search available space\n";
         cout << "3. Park vehicle\n";
@@ -395,12 +451,16 @@ int main() {
         cout << "5. Parking summary\n";
         cout << "6. Display parking spaces\n";
         cout << "7. Search by parking space ID\n";
+        cout << "8. Search active ticket\n";
         cout << "0. Exit\n";
         cout << "Enter choice: ";
 
-        if (!(cin >> choice)) {
+        if (!readNumber(choice)) {
+            if (!cin)
+                break;
+            choice = -1;
             cout << "Invalid input.\n";
-            break;
+            continue;
         }
 
         switch (choice) {
@@ -411,6 +471,7 @@ int main() {
             case 5: parking.displaySummary(); break;
             case 6: parking.displayAllSpaces(); break;
             case 7: parking.searchByID(); break;
+            case 8: parking.searchByTicket(); break;
             case 0: cout << "Goodbye!\n"; break;
             default: cout << "Invalid choice.\n";
         }
@@ -419,3 +480,4 @@ int main() {
 
     return 0;
 }
+
