@@ -20,6 +20,7 @@ struct ParkingSpace {
     bool occupied;
     int ticketID;
     ParkingSpace* next = nullptr;
+    ParkingSpace* nextID = nullptr;
 };
 
 struct QueueNode {
@@ -39,6 +40,24 @@ private:
     Category* table[TABLE_SIZE]{};
     ParkingSpace* spacesHead = nullptr;
     int nextTicketID;
+    int totalSpaces = 0;
+    int parked = 0;
+    int freeCount[15]{};
+
+    int group(const string& zone, const string& type) {
+        int index = (zone[0] - 'A') * 3;
+        if (type == "Bike")
+            index++;
+        else if (type == "Truck")
+            index += 2;
+        return index;
+    }
+
+    void recordSpace(const ParkingSpace& s) {
+        totalSpaces++;
+        freeCount[group(s.zone, s.vehicleType)]++;
+    }
+
 
     string makeKey(const string& zone, const string& type) {
         return zone + "|" + type;
@@ -93,19 +112,48 @@ private:
         delete first;
     }
 
+    // The ID index and the list of all spaces use different links.
+    int capacity = 1024;
+    ParkingSpace** ids = new ParkingSpace*[capacity]{};
+
+    int idBucket(const string& id) {
+        unsigned int hash = 2166136261u;
+        for (unsigned char c : id)
+            hash = (hash ^ c) * 16777619u;
+        return hash % capacity;
+    }
+
+    void indexSpace(ParkingSpace* space) {
+        int bucket = idBucket(space->spaceID);
+        space->nextID = ids[bucket];
+        ids[bucket] = space;
+    }
+
+    void resizeIndex() {
+        capacity *= 2;
+        delete[] ids;
+        ids = new ParkingSpace*[capacity]{};
+        for (ParkingSpace* p = spacesHead; p; p = p->next)
+            indexSpace(p);
+    }
+
     void insert(const ParkingSpace& s) {
+        if (totalSpaces == capacity)
+            resizeIndex();
+        recordSpace(s);
         ParkingSpace* space = new ParkingSpace(s);
         space->next = spacesHead;
         spacesHead = space;
+        indexSpace(space);
         enqueue(space);
     }
 
     ParkingSpace* searchID(const string& id) {
-        ParkingSpace* current = spacesHead;
+        ParkingSpace* current = ids[idBucket(id)];
         while (current) {
             if (current->spaceID == id)
                 return current;
-            current = current->next;
+            current = current->nextID;
         }
         return nullptr;
     }
@@ -163,6 +211,7 @@ public:
     }
 
     ~ParkSyncHashQueue() {
+        delete[] ids;
         for (int i = 0; i < TABLE_SIZE; i++) {
             while (table[i]) {
                 Category* category = table[i];
@@ -300,6 +349,8 @@ public:
         }
 
         dequeue(findCategory(makeKey(zone, type)));
+        parked++;
+        freeCount[group(zone, type)]--;
         result->occupied = true;
         result->vehicleNumber = vehicle;
         result->ticketID = nextTicketID++;
@@ -347,6 +398,8 @@ public:
         cout << "Vehicle: " << result->vehicleNumber << endl;
         cout << "Space: " << result->spaceID << endl;
 
+        parked--;
+        freeCount[group(result->zone, result->vehicleType)]++;
         result->occupied = false;
         result->vehicleNumber = "";
         result->ticketID = 0;
@@ -355,16 +408,20 @@ public:
         cout << "Vehicle exit completed.\n";
     }
 
-    void displaySummary() {
-        int total = 0, available = 0, occupied = 0;
-
-        for (ParkingSpace* p = spacesHead; p; p = p->next) {
-            total++;
-            if (p->occupied)
-                occupied++;
-            else
-                available++;
+    void displayByZone() {
+        cout << "Zone\tCar\tBike\tTruck\n";
+        for (int i = 0; i < 5; i++) {
+            cout << char('A' + i);
+            for (int j = 0; j < 3; j++)
+                cout << "\t" << freeCount[3 * i + j];
+            cout << endl;
         }
+    }
+
+    void displaySummary() {
+        int total = totalSpaces;
+        int occupied = parked;
+        int available = total - occupied;
 
         cout << "\n----- PARKING SUMMARY -----\n";
         cout << "Total spaces: " << total << endl;
@@ -395,7 +452,7 @@ int main() {
     int choice;
 
     do {
-        cout << "\n===== PARKSYNC HASH TABLE + QUEUE V1.1 =====\n";
+        cout << "\n===== PARKSYNC HASH TABLE + QUEUE FINAL =====\n";
         cout << "1. Add parking space\n";
         cout << "2. Search available space\n";
         cout << "3. Park vehicle\n";
@@ -404,6 +461,7 @@ int main() {
         cout << "6. Display parking spaces\n";
         cout << "7. Search by parking space ID\n";
         cout << "8. Search active ticket\n";
+        cout << "9. Free spaces by zone\n";
         cout << "0. Exit\n";
         cout << "Enter choice: ";
 
@@ -424,6 +482,7 @@ int main() {
             case 6: parking.displayAllSpaces(); break;
             case 7: parking.searchByID(); break;
             case 8: parking.searchByTicket(); break;
+            case 9: parking.displayByZone(); break;
             case 0: cout << "Goodbye!\n"; break;
             default: cout << "Invalid choice.\n";
         }
