@@ -1,4 +1,4 @@
-include <iostream>
+#include <iostream>
 #include <string>
 #include <algorithm>
 #include <sstream>
@@ -19,13 +19,33 @@ struct ParkingSpace {
     string spaceID, zone, vehicleType, vehicleNumber;
     bool occupied;
     int ticketID;
+    long long freeOrder = 0;
 };
 
 class UnsortedParkingArray {
 private:
     ParkingSpace* spaces;
     int size, capacity;
+    long long sequence = 0;
     int nextTicketID;
+    int totalSpaces = 0;
+    int parked = 0;
+    int freeCount[15]{};
+
+    int group(const string& zone, const string& type) {
+        int index = (zone[0] - 'A') * 3;
+        if (type == "Bike")
+            index++;
+        else if (type == "Truck")
+            index += 2;
+        return index;
+    }
+
+    void recordSpace(const ParkingSpace& s) {
+        totalSpaces++;
+        freeCount[group(s.zone, s.vehicleType)]++;
+    }
+
 
     void increaseCapacity() {
         int newCapacity = capacity * 2;
@@ -43,7 +63,9 @@ private:
         if (size == capacity)
             increaseCapacity();
 
+        recordSpace(s);
         spaces[size] = s;
+        spaces[size].freeOrder = ++sequence;
         size++;
     }
 
@@ -66,15 +88,16 @@ private:
 
     bool findAvailable(const string& zone, const string& type,
                        ParkingSpace*& result) {
+        // A smaller sequence number means the space has waited longer.
+        result = nullptr;
         for (int i = 0; i < size; i++) {
-            if (spaces[i].zone == zone &&
-                spaces[i].vehicleType == type &&
-                !spaces[i].occupied) {
-                result = &spaces[i];
-                return true;
+            ParkingSpace& s = spaces[i];
+            if (s.zone == zone && s.vehicleType == type && !s.occupied) {
+                if (!result || s.freeOrder < result->freeOrder)
+                    result = &s;
             }
         }
-        return false;
+        return result != nullptr;
     }
 
     bool findTicket(int ticket, ParkingSpace*& result) {
@@ -234,6 +257,8 @@ public:
             return;
         }
 
+        parked++;
+        freeCount[group(zone, type)]--;
         result->occupied = true;
         result->vehicleNumber = vehicle;
         result->ticketID = nextTicketID++;
@@ -281,23 +306,30 @@ public:
         cout << "Vehicle: " << result->vehicleNumber << endl;
         cout << "Space: " << result->spaceID << endl;
 
+        parked--;
+        freeCount[group(result->zone, result->vehicleType)]++;
         result->occupied = false;
         result->vehicleNumber = "";
         result->ticketID = 0;
+        result->freeOrder = ++sequence;
 
         cout << "Vehicle exit completed.\n";
     }
 
-    void displaySummary() {
-        int total = 0, available = 0, occupied = 0;
-
-        total = size;
-        for (int i = 0; i < size; i++) {
-            if (spaces[i].occupied)
-                occupied++;
-            else
-                available++;
+    void displayByZone() {
+        cout << "Zone\tCar\tBike\tTruck\n";
+        for (int i = 0; i < 5; i++) {
+            cout << char('A' + i);
+            for (int j = 0; j < 3; j++)
+                cout << "\t" << freeCount[3 * i + j];
+            cout << endl;
         }
+    }
+
+    void displaySummary() {
+        int total = totalSpaces;
+        int occupied = parked;
+        int available = total - occupied;
 
         cout << "\n----- PARKING SUMMARY -----\n";
         cout << "Total spaces: " << total << endl;
@@ -326,7 +358,7 @@ int main() {
     int choice;
 
     do {
-        cout << "\n===== PARKSYNC UNSORTED ARRAY V1.2 =====\n";
+        cout << "\n===== PARKSYNC UNSORTED ARRAY FINAL =====\n";
         cout << "1. Add parking space\n";
         cout << "2. Search available space\n";
         cout << "3. Park vehicle\n";
@@ -335,6 +367,7 @@ int main() {
         cout << "6. Display parking spaces\n";
         cout << "7. Search by parking space ID\n";
         cout << "8. Search active ticket\n";
+        cout << "9. Free spaces by zone\n";
         cout << "0. Exit\n";
         cout << "Enter choice: ";
 
@@ -355,6 +388,7 @@ int main() {
             case 6: parking.displayAllSpaces(); break;
             case 7: parking.searchByID(); break;
             case 8: parking.searchByTicket(); break;
+            case 9: parking.displayByZone(); break;
             case 0: cout << "Goodbye!\n"; break;
             default: cout << "Invalid choice.\n";
         }
