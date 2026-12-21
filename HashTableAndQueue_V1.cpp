@@ -1,56 +1,61 @@
 #include <iostream>
 #include <string>
+#include <algorithm>
+#include <sstream>
+#include <limits>
 using namespace std;
 
+bool readNumber(int& number) {
+    string input;
+    if (!(cin >> input))
+        return false;
+
+    istringstream stream(input);
+    char extra;
+    return (stream >> number) && !(stream >> extra);
+}
+
 struct ParkingSpace {
-    string spaceID, zone, vehicleType;
+    string spaceID, zone, vehicleType, vehicleNumber;
     bool occupied;
-    string vehicleNumber;
     int ticketID;
-    ParkingSpace* next;
+    ParkingSpace* next = nullptr;
 };
 
 struct QueueNode {
     ParkingSpace* space;
     QueueNode* next;
-
-    explicit QueueNode(ParkingSpace* s) : space(s), next(nullptr) {}
 };
 
 struct Category {
     string key;
-    QueueNode *front, *rear;
-    Category* next;
-
-    explicit Category(const string& k)
-        : key(k), front(nullptr), rear(nullptr), next(nullptr) {}
+    QueueNode *front = nullptr, *rear = nullptr;
+    Category* next = nullptr;
 };
 
 class ParkSyncHashQueue {
 private:
     static const int TABLE_SIZE = 101;
-    Category* table[TABLE_SIZE];
-    ParkingSpace* spacesHead;
+    Category* table[TABLE_SIZE]{};
+    ParkingSpace* spacesHead = nullptr;
     int nextTicketID;
-    int totalSpaces;
 
-    string makeKey(const string& zone, const string& type) const {
+    string makeKey(const string& zone, const string& type) {
         return zone + "|" + type;
     }
 
-    int hashFunction(const string& key) const {
-        unsigned long hash = 0;
+    int hashFunction(const string& key) {
+        unsigned int hash = 0;
         for (unsigned char c : key)
             hash = (hash * 31 + c) % TABLE_SIZE;
-        return static_cast<int>(hash);
+        return hash;
     }
 
-    Category* findCategory(const string& key) const {
-        int index = hashFunction(key);
-        Category* current = table[index];
-
+    Category* findCategory(const string& key) {
+        Category* current = table[hashFunction(key)];
         while (current) {
-            if (current->key == key) return current;
+            if (current->key == key)
+                return current;
             current = current->next;
         }
         return nullptr;
@@ -58,253 +63,330 @@ private:
 
     Category* getCategory(const string& key) {
         Category* category = findCategory(key);
-        if (category) return category;
+        if (category)
+            return category;
 
         int index = hashFunction(key);
-        category = new Category(key);
+        category = new Category;
+        category->key = key;
         category->next = table[index];
         table[index] = category;
         return category;
     }
 
-    void enqueue(Category* category, ParkingSpace* space) {
-        QueueNode* node = new QueueNode(space);
+    void enqueue(ParkingSpace* space) {
+        Category* category = getCategory(makeKey(space->zone, space->vehicleType));
+        QueueNode* node = new QueueNode{space, nullptr};
 
-        if (!category->rear) {
-            category->front = category->rear = node;
-        } else {
+        if (category->rear)
             category->rear->next = node;
-            category->rear = node;
-        }
+        else
+            category->front = node;
+        category->rear = node;
     }
 
-    ParkingSpace* dequeue(Category* category) {
-        if (!category || !category->front) return nullptr;
-
-        QueueNode* temp = category->front;
-        ParkingSpace* result = temp->space;
-        category->front = category->front->next;
-
-        if (!category->front) category->rear = nullptr;
-
-        delete temp;
-        return result;
+    void dequeue(Category* category) {
+        QueueNode* first = category->front;
+        category->front = first->next;
+        if (!category->front)
+            category->rear = nullptr;
+        delete first;
     }
 
-    bool idExists(const string& id) const {
+    void insert(const ParkingSpace& s) {
+        ParkingSpace* space = new ParkingSpace(s);
+        space->next = spacesHead;
+        spacesHead = space;
+        enqueue(space);
+    }
+
+    ParkingSpace* searchID(const string& id) {
         ParkingSpace* current = spacesHead;
         while (current) {
-            if (current->spaceID == id) return true;
-            current = current->next;
-        }
-        return false;
-    }
-
-    ParkingSpace* findTicket(int ticket) const {
-        ParkingSpace* current = spacesHead;
-        while (current) {
-            if (current->occupied && current->ticketID == ticket)
+            if (current->spaceID == id)
                 return current;
             current = current->next;
         }
         return nullptr;
     }
 
+    bool validZone(const string& zone) {
+        return zone.size() == 1 && zone[0] >= 'A' && zone[0] <= 'E';
+    }
+
+    bool validType(string type) {
+        return type == "Car" || type == "Bike" ||
+               type == "Truck";
+    }
+
+    bool findAvailable(const string& zone, const string& type,
+                       ParkingSpace*& result) {
+        Category* category = findCategory(makeKey(zone, type));
+        if (!category || !category->front)
+            return false;
+
+        result = category->front->space;
+        return true;
+    }
+
+    bool findTicket(int ticket, ParkingSpace*& result) {
+        ParkingSpace* current = spacesHead;
+        while (current) {
+            if (current->occupied && current->ticketID == ticket) {
+                result = current;
+                return true;
+            }
+            current = current->next;
+        }
+        return false;
+    }
+
 public:
-    ParkSyncHashQueue()
-        : spacesHead(nullptr), nextTicketID(1001), totalSpaces(0) {
-        for (int i = 0; i < TABLE_SIZE; ++i)
-            table[i] = nullptr;
+    ParkSyncHashQueue() {
+        nextTicketID = 1001;
 
-        const string zones[] = {"A", "B", "C", "D", "E"};
-        const string types[] = {"Car", "Bike", "Truck"};
+        string zones[] = {"A", "B", "C", "D", "E"};
+        string types[] = {"Car", "Bike", "Truck"};
 
-        // Create 50,000 sample parking spaces.
-        for (int i = 0; i < 50000; ++i) {
-            ParkingSpace* s = new ParkingSpace;
-            s->spaceID = "PS" + to_string(100001 + i);
-            s->zone = zones[i % 5];
-            s->vehicleType = types[i % 3];
-            s->occupied = false;
-            s->vehicleNumber = "";
-            s->ticketID = 0;
+        for (int i = 0; i < 50000; i++) {
+            ParkingSpace s;
 
-            s->next = spacesHead;
-            spacesHead = s;
+            s.spaceID = "PS" + to_string(100001 + i);
+            s.zone = zones[i % 5];
+            s.vehicleType = types[i % 3];
+            s.occupied = false;
+            s.vehicleNumber = "";
+            s.ticketID = 0;
 
-            enqueue(getCategory(makeKey(s->zone, s->vehicleType)), s);
-            ++totalSpaces;
+            insert(s);
         }
     }
 
     ~ParkSyncHashQueue() {
-        // Queue nodes and category nodes do not own ParkingSpace records.
-        for (int i = 0; i < TABLE_SIZE; ++i) {
-            Category* category = table[i];
-
-            while (category) {
-                Category* nextCategory = category->next;
-                QueueNode* q = category->front;
-
-                while (q) {
-                    QueueNode* nextQ = q->next;
-                    delete q;
-                    q = nextQ;
-                }
-
+        for (int i = 0; i < TABLE_SIZE; i++) {
+            while (table[i]) {
+                Category* category = table[i];
+                table[i] = category->next;
+                while (category->front)
+                    dequeue(category);
                 delete category;
-                category = nextCategory;
             }
         }
 
-        ParkingSpace* current = spacesHead;
-        while (current) {
-            ParkingSpace* nextSpace = current->next;
-            delete current;
-            current = nextSpace;
+        while (spacesHead) {
+            ParkingSpace* temp = spacesHead;
+            spacesHead = spacesHead->next;
+            delete temp;
         }
     }
 
-    ParkSyncHashQueue(const ParkSyncHashQueue&) = delete;
-    ParkSyncHashQueue& operator=(const ParkSyncHashQueue&) = delete;
-
     void addParkingSpace() {
-        string id, zone, type;
+        ParkingSpace s;
 
         cout << "Enter parking space ID: ";
-        cin >> id;
+        cin >> s.spaceID;
 
-        if (idExists(id)) {
+        if (searchID(s.spaceID)) {
             cout << "ID already exists.\n";
             return;
         }
 
         cout << "Enter zone: ";
-        cin >> zone;
-        cout << "Enter vehicle type (Car/Bike/Truck): ";
-        cin >> type;
+        cin >> s.zone;
+        if (!validZone(s.zone)) {
+            cout << "Invalid zone. Use A to E.\n";
+            return;
+        }
 
-        ParkingSpace* s = new ParkingSpace;
-        s->spaceID = id;
-        s->zone = zone;
-        s->vehicleType = type;
-        s->occupied = false;
-        s->vehicleNumber = "";
-        s->ticketID = 0;
+        cout << "Enter vehicle type: ";
+        cin >> s.vehicleType;
 
-        s->next = spacesHead;
-        spacesHead = s;
+        if (!validType(s.vehicleType)) {
+            cout << "Invalid vehicle type.\n";
+            return;
+        }
 
-        enqueue(getCategory(makeKey(zone, type)), s);
-        ++totalSpaces;
+        s.occupied = false;
+        s.vehicleNumber = "";
+        s.ticketID = 0;
+
+        insert(s);
 
         cout << "Parking space added successfully.\n";
     }
 
-    void searchAvailableSpace() {
-        string zone, type;
+    // New V1.1 feature: Search by parking space ID
+    void searchByID() {
+        string id;
 
-        cout << "Enter zone: ";
-        cin >> zone;
-        cout << "Enter vehicle type (Car/Bike/Truck): ";
-        cin >> type;
+        cout << "Enter parking space ID: ";
+        cin >> id;
 
-        Category* category = findCategory(makeKey(zone, type));
+        ParkingSpace* result = searchID(id);
 
-        if (!category || !category->front) {
-            cout << "No available space found.\n";
+        if (!result) {
+            cout << "Parking space not found.\n";
             return;
         }
 
-        ParkingSpace* s = category->front->space;
-        cout << "Available space: " << s->spaceID
-             << " | Zone: " << s->zone
-             << " | Type: " << s->vehicleType << '\n';
+        cout << "\nParking space found!\n";
+        cout << "ID: " << result->spaceID << endl;
+        cout << "Zone: " << result->zone << endl;
+        cout << "Vehicle type: "
+             << result->vehicleType << endl;
+        cout << "Status: "
+             << (result->occupied ?
+                 "Occupied" : "Available") << endl;
+    }
+
+    void searchAvailableSpace() {
+        string zone, type;
+        ParkingSpace* result = nullptr;
+
+        cout << "Enter zone: ";
+        cin >> zone;
+        if (!validZone(zone)) {
+            cout << "Invalid zone. Use A to E.\n";
+            return;
+        }
+
+        cout << "Enter vehicle type: ";
+        cin >> type;
+
+        if (!validType(type)) {
+            cout << "Invalid vehicle type.\n";
+            return;
+        }
+
+        if (findAvailable(zone, type, result)) {
+            cout << "Available space: "
+                 << result->spaceID << endl;
+        } else {
+            cout << "No available space found.\n";
+        }
     }
 
     void parkVehicle() {
         string zone, type, vehicle;
+        ParkingSpace* result = nullptr;
 
         cout << "Enter parking zone: ";
         cin >> zone;
-        cout << "Enter vehicle type (Car/Bike/Truck): ";
-        cin >> type;
-        cout << "Enter vehicle registration: ";
-        cin >> vehicle;
-
-        Category* category = findCategory(makeKey(zone, type));
-
-        if (!category || !category->front) {
-            cout << "No suitable parking space available.\n";
+        if (!validZone(zone)) {
+            cout << "Invalid zone. Use A to E.\n";
             return;
         }
 
-        ParkingSpace* s = dequeue(category);
-        s->occupied = true;
-        s->vehicleNumber = vehicle;
-        s->ticketID = nextTicketID++;
+        cout << "Enter vehicle type: ";
+        cin >> type;
 
-        cout << "Vehicle parked successfully.\n"
-             << "Space ID: " << s->spaceID << '\n'
-             << "Ticket ID: " << s->ticketID << '\n';
+        if (!validType(type)) {
+            cout << "Invalid vehicle type.\n";
+            return;
+        }
+
+        cout << "Enter vehicle registration: ";
+        if (!(cin >> vehicle))
+            return;
+
+        if (nextTicketID == numeric_limits<int>::max()) {
+            cout << "Ticket limit reached.\n";
+            return;
+        }
+
+        if (!findAvailable(zone, type, result)) {
+            cout << "No suitable space available.\n";
+            return;
+        }
+
+        dequeue(findCategory(makeKey(zone, type)));
+        result->occupied = true;
+        result->vehicleNumber = vehicle;
+        result->ticketID = nextTicketID++;
+
+        cout << "Vehicle parked successfully!\n";
+        cout << "Space ID: " << result->spaceID << endl;
+        cout << "Ticket ID: " << result->ticketID << endl;
+    }
+
+    void searchByTicket() {
+        int ticket;
+        ParkingSpace* result = nullptr;
+
+        cout << "Enter ticket ID: ";
+        if (!readNumber(ticket) || ticket <= 0) {
+            cout << "Invalid ticket ID.\n";
+            return;
+        }
+
+        if (!findTicket(ticket, result)) {
+            cout << "Ticket not found.\n";
+            return;
+        }
+
+        cout << "Space ID: " << result->spaceID << endl;
+        cout << "Vehicle: " << result->vehicleNumber << endl;
+        cout << "Zone: " << result->zone << endl;
     }
 
     void exitVehicle() {
         int ticket;
+        ParkingSpace* result = nullptr;
+
         cout << "Enter ticket ID: ";
-        cin >> ticket;
-
-        ParkingSpace* s = findTicket(ticket);
-
-        if (!s) {
-            cout << "Ticket not found or session is not active.\n";
+        if (!readNumber(ticket) || ticket <= 0) {
+            cout << "Invalid ticket ID.\n";
             return;
         }
 
-        cout << "Vehicle: " << s->vehicleNumber
-             << " | Space ID: " << s->spaceID << '\n';
-
-        s->occupied = false;
-        s->vehicleNumber.clear();
-        s->ticketID = 0;
-
-        enqueue(getCategory(makeKey(s->zone, s->vehicleType)), s);
-        cout << "Vehicle exit completed. Space is available again.\n";
-    }
-
-    void displaySummary() const {
-        int available = 0, occupied = 0;
-        ParkingSpace* current = spacesHead;
-
-        while (current) {
-            if (current->occupied) ++occupied;
-            else ++available;
-            current = current->next;
+        if (!findTicket(ticket, result)) {
+            cout << "Ticket not found.\n";
+            return;
         }
 
-        cout << "\n----- PARKING SUMMARY -----\n"
-             << "Total spaces: " << totalSpaces << '\n'
-             << "Available: " << available << '\n'
-             << "Occupied: " << occupied << '\n';
+        cout << "Vehicle: " << result->vehicleNumber << endl;
+        cout << "Space: " << result->spaceID << endl;
+
+        result->occupied = false;
+        result->vehicleNumber = "";
+        result->ticketID = 0;
+        enqueue(result);
+
+        cout << "Vehicle exit completed.\n";
     }
 
-    void displayAllSpaces() const {
-        ParkingSpace* current = spacesHead;
-        int count = 0;
+    void displaySummary() {
+        int total = 0, available = 0, occupied = 0;
+
+        for (ParkingSpace* p = spacesHead; p; p = p->next) {
+            total++;
+            if (p->occupied)
+                occupied++;
+            else
+                available++;
+        }
+
+        cout << "\n----- PARKING SUMMARY -----\n";
+        cout << "Total spaces: " << total << endl;
+        cout << "Available: " << available << endl;
+        cout << "Occupied: " << occupied << endl;
+    }
+
+    void displayAllSpaces() {
+        int shown = 0;
 
         cout << "\nID\t\tZone\tType\tStatus\n";
-
-        while (current && count < 20) {
+        ParkingSpace* current = spacesHead;
+        while (current && shown < 20) {
             cout << current->spaceID << "\t"
                  << current->zone << "\t"
                  << current->vehicleType << "\t"
-                 << (current->occupied ? "Occupied" : "Available") << '\n';
-
+                 << (current->occupied ? "Occupied" : "Available") << endl;
             current = current->next;
-            ++count;
+            shown++;
         }
 
-        cout << "Showing up to 20 spaces.\n";
+        cout << "Showing " << shown << " spaces.\n";
     }
 };
 
@@ -313,19 +395,24 @@ int main() {
     int choice;
 
     do {
-        cout << "\n===== PARKSYNC HASH TABLE + QUEUE V1 =====\n"
-             << "1. Add parking space\n"
-             << "2. Search available space\n"
-             << "3. Park vehicle\n"
-             << "4. Vehicle exit\n"
-             << "5. Parking summary\n"
-             << "6. Display parking spaces\n"
-             << "0. Exit\n"
-             << "Enter choice: ";
+        cout << "\n===== PARKSYNC HASH TABLE + QUEUE V1.1 =====\n";
+        cout << "1. Add parking space\n";
+        cout << "2. Search available space\n";
+        cout << "3. Park vehicle\n";
+        cout << "4. Vehicle exit\n";
+        cout << "5. Parking summary\n";
+        cout << "6. Display parking spaces\n";
+        cout << "7. Search by parking space ID\n";
+        cout << "8. Search active ticket\n";
+        cout << "0. Exit\n";
+        cout << "Enter choice: ";
 
-        if (!(cin >> choice)) {
-            cout << "Invalid input. Exiting.\n";
-            break;
+        if (!readNumber(choice)) {
+            if (!cin)
+                break;
+            choice = -1;
+            cout << "Invalid input.\n";
+            continue;
         }
 
         switch (choice) {
@@ -335,10 +422,14 @@ int main() {
             case 4: parking.exitVehicle(); break;
             case 5: parking.displaySummary(); break;
             case 6: parking.displayAllSpaces(); break;
+            case 7: parking.searchByID(); break;
+            case 8: parking.searchByTicket(); break;
             case 0: cout << "Goodbye!\n"; break;
             default: cout << "Invalid choice.\n";
         }
+
     } while (choice != 0);
 
     return 0;
 }
+
