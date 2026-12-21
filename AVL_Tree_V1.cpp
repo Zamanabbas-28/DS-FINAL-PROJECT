@@ -19,6 +19,7 @@ struct ParkingSpace {
     string spaceID, zone, vehicleType, vehicleNumber;
     bool occupied;
     int ticketID;
+    ParkingSpace* nextFree = nullptr;
 };
 
 struct Node {
@@ -26,7 +27,7 @@ struct Node {
     Node *left, *right;
     int height;
 
-    Node(ParkingSpace s) {
+    Node(const ParkingSpace& s) {
         data = s;
         left = right = nullptr;
         height = 1;
@@ -37,6 +38,24 @@ class ParkSyncAVL {
 private:
     Node* root;
     int nextTicketID;
+    int totalSpaces = 0;
+    int parked = 0;
+    int freeCount[15]{};
+
+    int group(const string& zone, const string& type) {
+        int index = (zone[0] - 'A') * 3;
+        if (type == "Bike")
+            index++;
+        else if (type == "Truck")
+            index += 2;
+        return index;
+    }
+
+    void recordSpace(const ParkingSpace& s) {
+        totalSpaces++;
+        freeCount[group(s.zone, s.vehicleType)]++;
+    }
+
 
     int getHeight(Node* n) {
         return n ? n->height : 0;
@@ -78,11 +97,14 @@ private:
         return y;
     }
 
-    Node* insert(Node* node, ParkingSpace s,
+    Node* insert(Node* node, const ParkingSpace& s,
                  bool& added) {
         if (!node) {
             added = true;
-            return new Node(s);
+            Node* fresh = new Node(s);
+            recordSpace(s);
+            enqueue(&fresh->data);
+            return fresh;
         }
 
         if (s.spaceID < node->data.spaceID)
@@ -121,7 +143,7 @@ private:
         return node;
     }
 
-    Node* searchID(Node* node, string id) {
+    Node* searchID(Node* node, const string& id) {
         if (!node || node->data.spaceID == id)
             return node;
 
@@ -140,22 +162,32 @@ private:
                type == "Truck";
     }
 
-    bool findAvailable(Node* node, string zone,
-                       string type, ParkingSpace*& result) {
-        if (!node)
-            return false;
+    // Rotations reconnect nodes without moving the parking records.
+    ParkingSpace* front[15]{};
+    ParkingSpace* rear[15]{};
 
-        if (findAvailable(node->left, zone, type, result))
-            return true;
+    void enqueue(ParkingSpace* space) {
+        int index = group(space->zone, space->vehicleType);
+        space->nextFree = nullptr;
+        if (rear[index])
+            rear[index]->nextFree = space;
+        else
+            front[index] = space;
+        rear[index] = space;
+    }
 
-        if (node->data.zone == zone &&
-            node->data.vehicleType == type &&
-            !node->data.occupied) {
-            result = &node->data;
-            return true;
-        }
+    void dequeue(ParkingSpace* space) {
+        int index = group(space->zone, space->vehicleType);
+        front[index] = space->nextFree;
+        if (!front[index])
+            rear[index] = nullptr;
+        space->nextFree = nullptr;
+    }
 
-        return findAvailable(node->right, zone, type, result);
+    bool findAvailable(const string& zone, const string& type,
+                       ParkingSpace*& result) {
+        result = front[group(zone, type)];
+        return result != nullptr;
     }
 
     bool findTicket(Node* node, int ticket,
@@ -322,7 +354,7 @@ public:
             return;
         }
 
-        if (findAvailable(root, zone, type, result)) {
+        if (findAvailable(zone, type, result)) {
             cout << "Available space: "
                  << result->spaceID << endl;
         } else {
@@ -344,7 +376,7 @@ public:
         cout << "Enter vehicle type: ";
         cin >> type;
 
- if (!validType(type)) {
+        if (!validType(type)) {
             cout << "Invalid vehicle type.\n";
             return;
         }
@@ -358,11 +390,14 @@ public:
             return;
         }
 
-        if (!findAvailable(root, zone, type, result)) {
+        if (!findAvailable(zone, type, result)) {
             cout << "No suitable space available.\n";
             return;
         }
 
+        parked++;
+        freeCount[group(zone, type)]--;
+        dequeue(result);
         result->occupied = true;
         result->vehicleNumber = vehicle;
         result->ticketID = nextTicketID++;
@@ -410,17 +445,30 @@ public:
         cout << "Vehicle: " << result->vehicleNumber << endl;
         cout << "Space: " << result->spaceID << endl;
 
+        parked--;
+        freeCount[group(result->zone, result->vehicleType)]++;
         result->occupied = false;
         result->vehicleNumber = "";
         result->ticketID = 0;
+        enqueue(result);
 
         cout << "Vehicle exit completed.\n";
     }
 
-    void displaySummary() {
-        int total = 0, available = 0, occupied = 0;
+    void displayByZone() {
+        cout << "Zone\tCar\tBike\tTruck\n";
+        for (int i = 0; i < 5; i++) {
+            cout << char('A' + i);
+            for (int j = 0; j < 3; j++)
+                cout << "\t" << freeCount[3 * i + j];
+            cout << endl;
+        }
+    }
 
-        countSpaces(root, total, available, occupied);
+    void displaySummary() {
+        int total = totalSpaces;
+        int occupied = parked;
+        int available = total - occupied;
 
         cout << "\n----- PARKING SUMMARY -----\n";
         cout << "Total spaces: " << total << endl;
@@ -443,7 +491,7 @@ int main() {
     int choice;
 
     do {
-        cout << "\n===== PARKSYNC AVL TREE V1.2 =====\n";
+        cout << "\n===== PARKSYNC AVL TREE FINAL =====\n";
         cout << "1. Add parking space\n";
         cout << "2. Search available space\n";
         cout << "3. Park vehicle\n";
@@ -452,6 +500,7 @@ int main() {
         cout << "6. Display parking spaces\n";
         cout << "7. Search by parking space ID\n";
         cout << "8. Search active ticket\n";
+        cout << "9. Free spaces by zone\n";
         cout << "0. Exit\n";
         cout << "Enter choice: ";
 
@@ -472,6 +521,7 @@ int main() {
             case 6: parking.displayAllSpaces(); break;
             case 7: parking.searchByID(); break;
             case 8: parking.searchByTicket(); break;
+            case 9: parking.displayByZone(); break;
             case 0: cout << "Goodbye!\n"; break;
             default: cout << "Invalid choice.\n";
         }
