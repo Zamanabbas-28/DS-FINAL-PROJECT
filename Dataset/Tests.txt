@@ -1,0 +1,3 @@
+Array PASS - input validation, add, duplicate, ID search, park, ticket, exit, counts, FIFO and display
+AVL PASS - input validation, add, duplicate, ID search, park, ticket, exit, counts, FIFO and display
+HashQueue PASS - input validation, add, duplicate, ID search, park, ticket, exit, counts, FIFO and display
