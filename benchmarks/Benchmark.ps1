@@ -10,7 +10,7 @@ $tests = foreach ($choice in 1..3) {
     }
     "$($names[$choice-1]) PASS - input validation, add, duplicate, ID search, park, ticket, exit, counts, FIFO and display"
 }
-$tests | Set-Content Dataset\Tests.txt
+$tests | Set-Content benchmarks\Tests.txt
 $trials = foreach ($trial in 1..7) {
     foreach ($name in $names) {
         $p = New-Object System.Diagnostics.Process
@@ -37,7 +37,7 @@ $trials = foreach ($trial in 1..7) {
         [pscustomobject]@{Trial=$trial;Structure=$name;Operation='Peak memory';Unit='MiB';Value=[math]::Round($peak/1MB,2)}
     }
 }
-$trials | Export-Csv Dataset\Trials.csv -NoTypeInformation
+$trials | Export-Csv benchmarks\Trials.csv -NoTypeInformation
 $results = foreach ($op in ($trials.Operation | Select-Object -Unique)) {
     $row = [ordered]@{Operation=$op;Unit='us'}
     foreach ($name in $names) {
@@ -47,7 +47,7 @@ $results = foreach ($op in ($trials.Operation | Select-Object -Unique)) {
     }
     [pscustomobject]$row
 }
-$results | Export-Csv Dataset\Results.csv -NoTypeInformation
+$results | Export-Csv benchmarks\Results.csv -NoTypeInformation
 $results | Format-Table
 
 # Draw each panel from zero to the largest value for that operation.
@@ -79,4 +79,6 @@ for ($i=0; $i -lt 12; $i++) {
 }
 '</svg>'
 )
-$svg | Set-Content Dataset/Benchmarks.svg -Encoding ascii
+$svg | Set-Content benchmarks/Benchmarks.svg -Encoding ascii
+
+

@@ -1,0 +1,8 @@
+Dataset/build/
+*.exe
+*.obj
+*.o
+*.pdb
+.vs/
+__pycache__/
+benchmarks/Session.csv
