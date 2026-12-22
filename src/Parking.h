@@ -57,7 +57,8 @@ protected:
 
 public:
     virtual ~Parking() = default;
-    bool loadDataset();
+    bool loadDataset(int n = 50000);
+    void stress();
     void menu();
     void benchmark();
 };
@@ -65,3 +66,4 @@ public:
 unique_ptr<Parking> createArray();
 unique_ptr<Parking> createAVL();
 unique_ptr<Parking> createHashQueue();
+

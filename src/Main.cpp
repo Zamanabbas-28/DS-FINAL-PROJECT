@@ -1,4 +1,7 @@
-#include "Dataset/Parking.h"
+#define NOMINMAX
+#include <windows.h>
+#include <psapi.h>
+#include "Parking.h"
 #include <chrono>
 #include <fstream>
 #include <iomanip>
@@ -59,13 +62,13 @@ void Parking::releaseSpace(ParkingSpace* result) {
     release(result);
 }
 
-bool Parking::loadDataset() {
-    ifstream file("Dataset/parking.csv");
+bool Parking::loadDataset(int n) {
+    ifstream file(n == 50000 ? "Dataset/parking.csv" : "Dataset/parking" + to_string(n) + ".csv");
     string line;
     if (!getline(file, line) || line != "spaceID,zone,vehicleType")
         return false;
 
-    for (int i = 0; i < 50000; i++) {
+    for (int i = 0; i < n; i++) {
         ParkingSpace s;
         if (!getline(file, line))
             return false;
@@ -404,6 +407,52 @@ void Parking::menu() {
     } while (choice != 0);
 }
 
+// Each group uses the same six requests on every implementation.
+void Parking::stress() {
+    string types[] = {"Car", "Bike", "Truck"};
+    string vehicle = "ABC123";
+    string missing = "PS999999";
+    ParkingSpace* space = nullptr;
+    for (int i = 0; i < 2000; i++) {
+        string zone(1, char('A' + i % 5));
+        string type = types[i % 3];
+        string id = "PS" + to_string(100001 + (i * 7919) % totalSpaces);
+        check(searchID(id) != nullptr);
+        check(searchID(missing) == nullptr);
+        check(findAvailable(zone, type, space));
+        check(!space->occupied && space->zone == zone && space->vehicleType == type);
+        check(findAvailable(zone, type, space));
+        assignSpace(space, vehicle);
+        int ticket = space->ticketID;
+        ParkingSpace* found = nullptr;
+        check(findTicket(ticket, found) && found == space);
+        check(findTicket(ticket, found) && found == space);
+        releaseSpace(found);
+    }
+    check(parked == 0);
+}
+
+int stressRun(int choice, int n, ostream& log) {
+    const char* names[] = {"Array", "AVL", "HashQueue"};
+    auto start = Clock::now();
+    auto parking = choice == 1 ? createArray() : choice == 2 ? createAVL() : createHashQueue();
+    if (!parking->loadDataset(n)) {
+        cerr << "Check the generated CSV files.\n";
+        return 1;
+    }
+    auto loaded = Clock::now();
+    parking->stress();
+    auto end = Clock::now();
+    PROCESS_MEMORY_COUNTERS memory{};
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory)))
+        return 1;
+    double loadMs = chrono::duration<double, milli>(loaded - start).count();
+    double workMs = chrono::duration<double, milli>(end - loaded).count();
+    log << names[choice - 1] << ',' << n << ",12000," << fixed << setprecision(3)
+        << loadMs << ',' << workMs << ',' << memory.PeakWorkingSetSize / 1000000.0 << endl;
+    return log ? 0 : 1;
+}
+
 int run(int choice, bool timing) {
     auto start = Clock::now();
     unique_ptr<Parking> parking;
@@ -429,6 +478,13 @@ int run(int choice, bool timing) {
 
 int main(int argc, char* argv[]) {
     string names[] = {"Array", "AVL", "HashQueue"};
+    if (argc == 4 && string(argv[1]) == "--stress") {
+        for (int choice = 1; choice <= 3; choice++)
+            for (int n : {10000, 25000, 50000, 100000})
+                if (argv[2] == to_string(choice) && argv[3] == to_string(n))
+                    return stressRun(choice, n, cout);
+        return 1;
+    }
     if (argc > 1) {
         if (string(argv[1]) == "--benchmark" && argc == 3) {
             for (int i = 0; i < 3; i++)
@@ -440,7 +496,7 @@ int main(int argc, char* argv[]) {
     }
     while (true) {
         cout << "\n===== PARKSYNC =====\n1. Unsorted array\n2. AVL tree\n"
-             << "3. Hash table and queue\n4. Benchmark all (microseconds per operation)\n0. "
+             << "3. Hash table and queue\n4. Benchmark all (microseconds per operation)\n5. Export stress test to benchmarks/Session.csv\n0. "
                 "Quit\nChoice: ";
         int choice;
         if (!readNumber(choice)) {
@@ -453,6 +509,18 @@ int main(int argc, char* argv[]) {
             return 0;
         if (choice >= 1 && choice <= 3)
             return run(choice, false);
+        if (choice == 5) {
+            ofstream log("benchmarks/Session.csv");
+            log << "Structure,N,Operations,Load_ms,Mixed_ms,Peak_MB\n";
+            for (int n : {10000, 25000, 50000, 100000}) {
+                for (int i = 1; i <= 3; i++) {
+                    if (stressRun(i, n, log)) return 1;
+                    cout << names[i - 1] << " completed " << n << " spaces\n";
+                }
+            }
+            cout << "Session.csv uses the running peak of this process.\n";
+            continue;
+        }
         if (choice == 4) {
             for (int i = 1; i <= 3; i++) {
                 cout << names[i - 1] << endl;
@@ -463,3 +531,5 @@ int main(int argc, char* argv[]) {
             cout << "Invalid choice.\n";
     }
 }
+
+
